@@ -46,9 +46,9 @@
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="Soenneker.Asyncs.Initializers" Version="11.0.159" />
-        <PackageReference Include="Soenneker.Clamav.Definitions" Version="11.0.203" PrivateAssets="analyzers;build" />
-        <PackageReference Include="Soenneker.Clamav.Freshclam.Util" Version="11.0.167" PrivateAssets="analyzers;build" />
+        <PackageReference Include="Soenneker.Asyncs.Initializers" Version="11.0.160" />
+        <PackageReference Include="Soenneker.Clamav.Definitions" Version="11.0.204" PrivateAssets="analyzers;build" />
+        <PackageReference Include="Soenneker.Clamav.Freshclam.Util" Version="11.0.168" PrivateAssets="analyzers;build" />
         <PackageReference Include="Soenneker.Clamav.Linux" Version="11.0.94" PrivateAssets="analyzers;build" />
         <PackageReference Include="Soenneker.Clamav.Windows" Version="11.0.98" PrivateAssets="analyzers;build" />
     </ItemGroup>
