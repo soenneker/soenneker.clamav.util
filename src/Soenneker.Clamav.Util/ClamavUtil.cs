@@ -28,6 +28,7 @@ namespace Soenneker.Clamav.Util;
 /// <inheritdoc cref="IClamavUtil" />
 public sealed class ClamavUtil : IClamavUtil, IDisposable
 {
+    private static readonly ClamavScanOptions _defaultScanOptions = new();
     private readonly IProcessUtil _processUtil;
     private readonly IFreshclamUtil _freshclamUtil;
     private readonly IFileUtil _fileUtil;
@@ -105,7 +106,7 @@ public sealed class ClamavUtil : IClamavUtil, IDisposable
         if (!await _fileUtil.Exists(fullPath, cancellationToken).NoSync())
             throw new FileNotFoundException("The file to scan was not found.", fullPath);
 
-        return await ScanCore(fullPath, isDirectory: false, options ?? new ClamavScanOptions(), cancellationToken)
+        return await ScanCore(fullPath, isDirectory: false, options ?? _defaultScanOptions, cancellationToken)
             .NoSync();
     }
 
@@ -117,7 +118,7 @@ public sealed class ClamavUtil : IClamavUtil, IDisposable
         if (!await _directoryUtil.Exists(fullPath, cancellationToken).NoSync())
             throw new DirectoryNotFoundException($"The directory to scan was not found: {fullPath}");
 
-        return await ScanCore(fullPath, isDirectory: true, options ?? new ClamavScanOptions(), cancellationToken)
+        return await ScanCore(fullPath, isDirectory: true, options ?? _defaultScanOptions, cancellationToken)
             .NoSync();
     }
 
@@ -155,8 +156,8 @@ public sealed class ClamavUtil : IClamavUtil, IDisposable
             _logger.LogInformation("Ensuring ClamAV definitions are initialized in {DatabaseDirectory}",
                 databaseDirectory);
             Lazy<AsyncInitializer> initializer = _definitionInitializers.GetOrAdd(databaseDirectory,
-                directory => new Lazy<AsyncInitializer>(() =>
-                    new AsyncInitializer(token => UpdateDefinitions(directory, token))));
+                static (directory, owner) => new Lazy<AsyncInitializer>(() =>
+                    new AsyncInitializer(token => owner.UpdateDefinitions(directory, token))), this);
             await initializer.Value.Init(cancellationToken).NoSync();
         }
         else if (!await _freshclamUtil.HasDefinitions(databaseDirectory, cancellationToken).NoSync())
