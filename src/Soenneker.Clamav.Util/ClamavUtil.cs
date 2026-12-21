@@ -262,13 +262,19 @@ public sealed class ClamavUtil : IClamavUtil, IDisposable
 
         using var builder = new PooledStringBuilder(256);
         builder.Append("--config-file=");
-        builder.Append(Quote(_daemonConfigPath!));
+        builder.Append('"');
+        builder.Append(Escape(_daemonConfigPath!));
+        builder.Append('"');
         builder.Append(" --wait --ping=120:1 --no-summary --stdout --log=");
-        builder.Append(Quote(logPath));
+        builder.Append('"');
+        builder.Append(Escape(logPath));
+        builder.Append('"');
         if (options.AllMatches)
             builder.Append(" --allmatch");
         builder.Append(' ');
-        builder.Append(Quote(targetPath));
+        builder.Append('"');
+        builder.Append(Escape(targetPath));
+        builder.Append('"');
         return (scannerPath, builder.ToString());
     }
 
@@ -304,7 +310,7 @@ public sealed class ClamavUtil : IClamavUtil, IDisposable
         {
             FileName = daemonPath,
             WorkingDirectory = runtimeDirectory,
-            Arguments = $"--foreground --datadir={Quote(databaseDirectory)} --config-file={Quote(_daemonConfigPath)}",
+            Arguments = $"--foreground --datadir=\"{Escape(databaseDirectory)}\" --config-file=\"{Escape(_daemonConfigPath)}\"",
             EnvironmentVariables = BuildEnvironment(runtimeDirectory),
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -325,9 +331,13 @@ public sealed class ClamavUtil : IClamavUtil, IDisposable
     {
         using var builder = new PooledStringBuilder(256);
         builder.Append("--database=");
-        builder.Append(Quote(databaseDirectory));
+        builder.Append('"');
+        builder.Append(Escape(databaseDirectory));
+        builder.Append('"');
         builder.Append(" --log=");
-        builder.Append(Quote(logPath));
+        builder.Append('"');
+        builder.Append(Escape(logPath));
+        builder.Append('"');
         builder.Append(" --stdout");
 
         if (isDirectory)
@@ -340,11 +350,13 @@ public sealed class ClamavUtil : IClamavUtil, IDisposable
         builder.Append(options.FollowFileSymbolicLinks ? " --follow-file-symlinks=2" : " --follow-file-symlinks=0");
         builder.Append(options.FollowDirectorySymbolicLinks ? " --follow-dir-symlinks=2" : " --follow-dir-symlinks=0");
         builder.Append(' ');
-        builder.Append(Quote(targetPath));
+        builder.Append('"');
+        builder.Append(Escape(targetPath));
+        builder.Append('"');
         return builder.ToString();
     }
 
-    private static List<ClamavDetection> ParseDetections(IEnumerable<string> output)
+    private static List<ClamavDetection> ParseDetections(List<string> output)
     {
         var detections = new List<ClamavDetection>();
 
@@ -353,16 +365,19 @@ public sealed class ClamavUtil : IClamavUtil, IDisposable
             if (!originalLine.EndsWith(" FOUND", StringComparison.Ordinal))
                 continue;
 
-            string line = originalLine.StartsWith("[stderr] ", StringComparison.Ordinal)
-                ? originalLine[9..]
+            ReadOnlySpan<char> line = originalLine.StartsWith("[stderr] ", StringComparison.Ordinal)
+                ? originalLine.AsSpan(9)
                 : originalLine;
 
-            int separator = line.LastIndexOf(": ", line.Length - 7, StringComparison.Ordinal);
+            if (line.Length < 9)
+                continue;
+
+            int separator = line[..^6].LastIndexOf(": ", StringComparison.Ordinal);
             if (separator <= 0)
                 continue;
 
-            string path = line[..separator];
-            string signature = line[(separator + 2)..^6];
+            string path = line[..separator].ToString();
+            string signature = line[(separator + 2)..^6].ToString();
             detections.Add(new ClamavDetection(path, signature));
         }
 
@@ -456,7 +471,7 @@ public sealed class ClamavUtil : IClamavUtil, IDisposable
                 "Soenneker.Clamav.Util currently supports Linux x64 and Windows x64.");
     }
 
-    private static string Quote(string value) => $"\"{value.Replace("\"", "\\\"")}\"";
+    private static string Escape(string value) => value.Replace("\"", "\\\"");
 
     public void Dispose()
     {
