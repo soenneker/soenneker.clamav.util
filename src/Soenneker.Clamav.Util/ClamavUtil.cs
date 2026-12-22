@@ -28,6 +28,82 @@ namespace Soenneker.Clamav.Util;
 /// <inheritdoc cref="IClamavUtil" />
 public sealed class ClamavUtil : IClamavUtil, IDisposable
 {
+    private static readonly Action<ILogger, string, Exception?> _logInitialized =
+        LoggerMessage.Define<string>(LogLevel.Debug, default,
+            "Initialized ClamAV for {RuntimeIdentifier}");
+
+    private static readonly Action<ILogger, string, Exception?> _logResolving =
+        LoggerMessage.Define<string>(LogLevel.Debug, default,
+            "Resolving ClamAV scan target {TargetPath}");
+
+    private static readonly Action<ILogger, string, Exception?> _logFile =
+        LoggerMessage.Define<string>(LogLevel.Debug, default,
+            "Resolved ClamAV scan target {TargetPath} as a file");
+
+    private static readonly Action<ILogger, string, Exception?> _logDirectory =
+        LoggerMessage.Define<string>(LogLevel.Debug, default,
+            "Resolved ClamAV scan target {TargetPath} as a directory");
+
+    private static readonly Action<ILogger, string, Exception?> _logNotFound =
+        LoggerMessage.Define<string>(LogLevel.Warning, default,
+            "ClamAV scan target {TargetPath} was not found");
+
+    private static readonly Action<ILogger, string, Exception?> _logReadingVersion =
+        LoggerMessage.Define<string>(LogLevel.Debug, default,
+            "Reading bundled ClamAV version from {ScannerPath}");
+
+    private static readonly Action<ILogger, string, Exception?> _logVersion =
+        LoggerMessage.Define<string>(LogLevel.Debug, default,
+            "Bundled ClamAV version is {ClamavVersion}");
+
+    private static readonly Action<ILogger, string, Exception?> _logEnsuring =
+        LoggerMessage.Define<string>(LogLevel.Information, default,
+            "Ensuring ClamAV definitions are initialized in {DatabaseDirectory}");
+
+    private static readonly Action<ILogger, string, Exception?> _logNoDefinitions =
+        LoggerMessage.Define<string>(LogLevel.Warning, default,
+            "No ClamAV definitions were found in {DatabaseDirectory}, and definition updates are disabled");
+
+    private static readonly Action<ILogger, string, string, string, Exception?> _logStarting =
+        LoggerMessage.Define<string, string, string>(LogLevel.Information, default,
+            "Starting ClamAV scan of {TargetType} {TargetPath} using definitions from {DatabaseDirectory}");
+
+    private static readonly Action<ILogger, int, string, string, Exception?> _logDetections =
+        LoggerMessage.Define<int, string, string>(LogLevel.Warning, default,
+            "ClamAV detected {DetectionCount} threat(s) while scanning {TargetType} {TargetPath}");
+
+    private static readonly Action<ILogger, string, string, Exception?> _logClean =
+        LoggerMessage.Define<string, string>(LogLevel.Information, default,
+            "ClamAV scan completed cleanly for {TargetType} {TargetPath}");
+
+    private static readonly Action<ILogger, string, string, Exception?> _logCancelled =
+        LoggerMessage.Define<string, string>(LogLevel.Information, default,
+            "ClamAV scan was cancelled for {TargetType} {TargetPath}");
+
+    private static readonly Action<ILogger, string, string, Exception?> _logFailed =
+        LoggerMessage.Define<string, string>(LogLevel.Error, default,
+            "ClamAV scan failed for {TargetType} {TargetPath}");
+
+    private static readonly Action<ILogger, string, Exception?> _logRemoved =
+        LoggerMessage.Define<string>(LogLevel.Debug, default,
+            "Removed temporary ClamAV scan log {LogPath}");
+
+    private static readonly Action<ILogger, string, Exception?> _logDaemonOutput =
+        LoggerMessage.Define<string>(LogLevel.Debug, default,
+            "clamd: {Output}");
+
+    private static readonly Action<ILogger, string, Exception?> _logDaemonError =
+        LoggerMessage.Define<string>(LogLevel.Warning, default,
+            "clamd: {Output}");
+
+    private static readonly Action<ILogger, int, Exception?> _logStarted =
+        LoggerMessage.Define<int>(LogLevel.Information, default,
+            "Started persistent ClamAV daemon process {ProcessId}");
+
+    private static readonly Action<ILogger, string, string, Exception?> _logMissingTool =
+        LoggerMessage.Define<string, string>(LogLevel.Error, default,
+            "Bundled ClamAV tool {Tool} was not found at {ToolPath}");
+
     private static readonly ClamavScanOptions _defaultScanOptions = new();
     private readonly IProcessUtil _processUtil;
     private readonly IFreshclamUtil _freshclamUtil;
@@ -67,7 +143,7 @@ public sealed class ClamavUtil : IClamavUtil, IDisposable
         _definitionInitializers = new ConcurrentDictionary<string, Lazy<AsyncInitializer>>(
             _windows ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         if (_logger.IsEnabled(LogLevel.Debug))
-            _logger.LogDebug("Initialized ClamAV for {RuntimeIdentifier}", _runtimeIdentifier);
+            _logInitialized(_logger, _runtimeIdentifier, null);
     }
 
     public async ValueTask<ClamavScanResult> Scan(string path, ClamavScanOptions? options = null,
@@ -77,23 +153,23 @@ public sealed class ClamavUtil : IClamavUtil, IDisposable
         string fullPath = Path.GetFullPath(path);
 
         if (_logger.IsEnabled(LogLevel.Debug))
-            _logger.LogDebug("Resolving ClamAV scan target {TargetPath}", fullPath);
+            _logResolving(_logger, fullPath, null);
 
         if (await _fileUtil.Exists(fullPath, cancellationToken).NoSync())
         {
             if (_logger.IsEnabled(LogLevel.Debug))
-                _logger.LogDebug("Resolved ClamAV scan target {TargetPath} as a file", fullPath);
+                _logFile(_logger, fullPath, null);
             return await ScanFile(fullPath, options, cancellationToken).NoSync();
         }
 
         if (await _directoryUtil.Exists(fullPath, cancellationToken).NoSync())
         {
             if (_logger.IsEnabled(LogLevel.Debug))
-                _logger.LogDebug("Resolved ClamAV scan target {TargetPath} as a directory", fullPath);
+                _logDirectory(_logger, fullPath, null);
             return await ScanDirectory(fullPath, options, cancellationToken).NoSync();
         }
 
-        _logger.LogWarning("ClamAV scan target {TargetPath} was not found", fullPath);
+        _logNotFound(_logger, fullPath, null);
 
         throw new FileNotFoundException("The ClamAV scan target was not found.", fullPath);
     }
@@ -130,7 +206,7 @@ public sealed class ClamavUtil : IClamavUtil, IDisposable
     {
         (string runtimeDirectory, string scannerPath) = await GetRuntimePaths(cancellationToken).NoSync();
         if (_logger.IsEnabled(LogLevel.Debug))
-            _logger.LogDebug("Reading bundled ClamAV version from {ScannerPath}", scannerPath);
+            _logReadingVersion(_logger, scannerPath, null);
         await EnsureToolExists(scannerPath, "clamscan", cancellationToken).NoSync();
         EnsureExecutable(scannerPath);
 
@@ -138,7 +214,7 @@ public sealed class ClamavUtil : IClamavUtil, IDisposable
             environmentalVars: BuildEnvironment(runtimeDirectory), cancellationToken: cancellationToken).NoSync();
         string version = output.Count == 0 ? string.Empty : output[0];
         if (_logger.IsEnabled(LogLevel.Debug))
-            _logger.LogDebug("Bundled ClamAV version is {ClamavVersion}", version);
+            _logVersion(_logger, version, null);
         return version;
     }
 
@@ -153,8 +229,7 @@ public sealed class ClamavUtil : IClamavUtil, IDisposable
         string databaseDirectory = await GetDatabaseDirectory(options.DatabaseDirectory, cancellationToken).NoSync();
         if (options.UpdateDefinitions)
         {
-            _logger.LogInformation("Ensuring ClamAV definitions are initialized in {DatabaseDirectory}",
-                databaseDirectory);
+            _logEnsuring(_logger, databaseDirectory, null);
             Lazy<AsyncInitializer> initializer = _definitionInitializers.GetOrAdd(databaseDirectory,
                 static (directory, owner) => new Lazy<AsyncInitializer>(() =>
                     new AsyncInitializer(token => owner.UpdateDefinitions(directory, token))), this);
@@ -162,9 +237,7 @@ public sealed class ClamavUtil : IClamavUtil, IDisposable
         }
         else if (!await _freshclamUtil.HasDefinitions(databaseDirectory, cancellationToken).NoSync())
         {
-            _logger.LogWarning(
-                "No ClamAV definitions were found in {DatabaseDirectory}, and definition updates are disabled",
-                databaseDirectory);
+            _logNoDefinitions(_logger, databaseDirectory, null);
             throw new InvalidOperationException($"No ClamAV virus definitions were found in '{databaseDirectory}'.");
         }
 
@@ -176,9 +249,8 @@ public sealed class ClamavUtil : IClamavUtil, IDisposable
         bool infected = false;
         string targetType = isDirectory ? "directory" : "file";
 
-        _logger.LogInformation(
-            "Starting ClamAV scan of {TargetType} {TargetPath} using definitions from {DatabaseDirectory}", targetType,
-            targetPath, databaseDirectory);
+        _logStarting(_logger, targetType,
+            targetPath, databaseDirectory, null);
 
         try
         {
@@ -208,30 +280,28 @@ public sealed class ClamavUtil : IClamavUtil, IDisposable
             var result = new ClamavScanResult(targetPath, infected, detections, output);
 
             if (infected)
-                _logger.LogWarning(
-                    "ClamAV detected {DetectionCount} threat(s) while scanning {TargetType} {TargetPath}",
-                    detections.Count, targetType, targetPath);
+                _logDetections(_logger, detections.Count, targetType, targetPath, null);
             else
-                _logger.LogInformation("ClamAV scan completed cleanly for {TargetType} {TargetPath}", targetType,
-                    targetPath);
+                _logClean(_logger, targetType,
+                    targetPath, null);
 
             return result;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            _logger.LogInformation("ClamAV scan was cancelled for {TargetType} {TargetPath}", targetType, targetPath);
+            _logCancelled(_logger, targetType, targetPath, null);
             throw;
         }
         catch (Exception exception)
         {
-            _logger.LogError(exception, "ClamAV scan failed for {TargetType} {TargetPath}", targetType, targetPath);
+            _logFailed(_logger, targetType, targetPath, exception);
             throw;
         }
         finally
         {
             await _fileUtil.TryDelete(logPath, log: false, CancellationToken.None).NoSync();
             if (_logger.IsEnabled(LogLevel.Debug))
-                _logger.LogDebug("Removed temporary ClamAV scan log {LogPath}", logPath);
+                _logRemoved(_logger, logPath, null);
         }
     }
 
@@ -315,15 +385,15 @@ public sealed class ClamavUtil : IClamavUtil, IDisposable
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             Log = false,
-            OutputCallback = line => _logger.LogDebug("clamd: {Output}", line),
-            ErrorCallback = line => _logger.LogWarning("clamd: {Output}", line)
+            OutputCallback = line => _logDaemonOutput(_logger, line, null),
+            ErrorCallback = line => _logDaemonError(_logger, line, null)
         };
 
         cancellationToken.ThrowIfCancellationRequested();
         _daemonProcess = await _processUtil.StartDetached(dto, CancellationToken.None).NoSync() ??
                          throw new InvalidOperationException("The ClamAV daemon could not be started.");
         _daemonDatabaseDirectory = databaseDirectory;
-        _logger.LogInformation("Started persistent ClamAV daemon process {ProcessId}", _daemonProcess.Id);
+        _logStarted(_logger, _daemonProcess.Id, null);
     }
 
     private string BuildScanArguments(string targetPath, string databaseDirectory, string logPath, bool isDirectory,
@@ -448,7 +518,7 @@ public sealed class ClamavUtil : IClamavUtil, IDisposable
     {
         if (!await _fileUtil.Exists(path, cancellationToken).NoSync())
         {
-            _logger.LogError("Bundled ClamAV tool {Tool} was not found at {ToolPath}", tool, path);
+            _logMissingTool(_logger, tool, path, null);
             throw new FileNotFoundException($"The bundled {tool} executable was not found.", path);
         }
     }
